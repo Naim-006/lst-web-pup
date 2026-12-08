@@ -132,6 +132,9 @@ function InstructorSubscriptionContent() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selectedPayment, setSelectedPayment] = useState<PaymentRow | null>(null);
+  const [verifyState, setVerifyState] = useState<'idle'|'checking'|'ok'|'failed'>('idle');
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
 
   async function loadAll(userId: string) {
     const [{ data: planData, error: planErr }, { data: subData, error: subErr }, { data: payData, error: payErr }, { data: profileData, error: profileErr }] = await Promise.all([
@@ -215,6 +218,40 @@ function InstructorSubscriptionContent() {
     try { await loadAll(profile.id); setNotice('Status refreshed.'); }
     catch (e: any) { setError(e?.message || 'Could not refresh.'); }
     finally { setBusy(null); }
+  }
+
+  async function verifyPayment() {
+    if (!profile?.id) return;
+    const pending = subs.find((s) => s.status === 'pending' && !s.queued);
+    if (!pending) {
+      setVerifyState('idle');
+      setVerifyMsg('No pending subscription payment to verify. Status refreshed.');
+      await loadAll(profile.id);
+      return;
+    }
+    setVerifyState('checking');
+    setVerifyMsg('Checking payment status with Stripe...');
+    try {
+      const { data, error: fnErr } = await supabase.functions.invoke('verify-subscription-payment', {
+        body: { subscription_id: pending.id },
+      });
+      if (fnErr) throw fnErr;
+      await loadAll(profile.id);
+      const st = String((data as any)?.status || (data as any)?.state || '');
+      if (st === 'active' || (data as any)?.activated === true) {
+        setVerifyState('ok');
+        setVerifyMsg('Payment confirmed. Your subscription is active.');
+      } else if (st === 'failed' || st === 'rejected' || st === 'expired') {
+        setVerifyState('failed');
+        setVerifyMsg('Payment was not confirmed. No payment was taken.');
+      } else {
+        setVerifyState('idle');
+        setVerifyMsg('Payment is still pending confirmation. If you just paid, wait a moment and check again.');
+      }
+    } catch (e: any) {
+      setVerifyState('failed');
+      setVerifyMsg(e?.message || 'Could not verify payment right now.');
+    }
   }
 
   async function activateFreeTrial() {
@@ -335,11 +372,17 @@ function InstructorSubscriptionContent() {
                   <p className="text-sm mt-1 opacity-90">{status.message}</p>
                   {status.sub?.end_date && <p className="text-sm mt-2">Period end: <span className="font-medium">{fmtDate(status.sub.end_date)}</span></p>}
                   {status.sub?.plan_type && <p className="text-sm mt-1">Plan: <span className="font-medium">{status.sub.plan_type}</span></p>}
+                  {(status.tone === 'red' || status.label.toLowerCase().includes('grace') || status.label.toLowerCase().includes('cancelled') || status.label.toLowerCase().includes('pending')) && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <a href="#plans" className="inline-flex items-center rounded-xl bg-[var(--sunset)] px-4 py-2 text-sm font-semibold text-white hover:opacity-95">Renew / choose plan</a>
+                      <button type="button" onClick={() => { setSelectedPayment({ id: 'status-check', amount: status.sub?.amount ?? null, status: status.sub?.status ?? null, payment_method: null, payment_date: status.sub?.created_at ?? null, description: 'Subscription status check', txn_id: null, created_at: status.sub?.created_at ?? null }); setVerifyState('idle'); setVerifyMsg(null); }} className="inline-flex items-center rounded-xl border border-current/20 px-4 py-2 text-sm font-semibold hover:bg-black/5">Check payment status</button>
+                    </div>
+                  )}
                 </div>
                 <p className="text-xs text-[var(--text-muted)] mt-4">After payment or plan changes, return to the Lesson Tracker app and tap <span className="font-medium">Refresh status</span>.</p>
               </div>
 
-              <div className="glass rounded-[24px] p-6">
+              <div id="plans" className="glass rounded-[24px] p-6">
                 <h2 className="text-xl font-bold mb-1">Plans</h2>
                 <p className="text-sm text-[var(--text-secondary)] mb-5">Choose the plan that fits your business. Paid plans are completed securely through Stripe.</p>
                 <div className="grid sm:grid-cols-2 gap-4">
@@ -375,13 +418,16 @@ function InstructorSubscriptionContent() {
                 {payments.length === 0 ? <p className="text-sm text-[var(--text-secondary)]">No payments yet.</p> : (
                   <div className="space-y-3">
                     {payments.map((p) => (
-                      <div key={p.id} className="rounded-xl border border-[var(--border)] bg-white/60 px-4 py-3">
+                      <button key={p.id} type="button" onClick={() => { setSelectedPayment(p); setVerifyState('idle'); setVerifyMsg(null); }} className="w-full text-left rounded-xl border border-[var(--border)] bg-white/60 px-4 py-3 hover:bg-white transition">
                         <div className="flex items-center justify-between gap-3">
                           <p className="font-medium text-sm">{p.description || 'Subscription payment'}</p>
                           <p className="font-semibold text-sm">{fmtMoney(p.amount)}</p>
                         </div>
-                        <p className="text-xs text-[var(--text-muted)] mt-1">{fmtDate(p.payment_date || p.created_at)} · {p.status || 'unknown'}{p.payment_method ? ` · ${p.payment_method}` : ''}</p>
-                      </div>
+                        <div className="flex items-center justify-between gap-3 mt-1">
+                          <p className="text-xs text-[var(--text-muted)]">{fmtDate(p.payment_date || p.created_at)}{p.payment_method ? ` · ${p.payment_method}` : ''}</p>
+                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${p.status === 'succeeded' || p.status === 'paid' || p.status === 'active' ? 'bg-green-100 text-green-700' : p.status === 'pending' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>{p.status || 'unknown'}</span>
+                        </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -404,6 +450,52 @@ function InstructorSubscriptionContent() {
                 )}
               </div>
             </section>
+          </div>
+        )}
+
+        {selectedPayment && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => { if (verifyState !== 'checking') { setSelectedPayment(null); setVerifyState('idle'); setVerifyMsg(null); } }}>
+            <div className="w-full max-w-lg rounded-[24px] bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--text-muted)]">Payment details</p>
+                  <h3 className="text-xl font-bold mt-1">{selectedPayment.description || 'Subscription payment'}</h3>
+                </div>
+                <button type="button" onClick={() => { if (verifyState !== 'checking') { setSelectedPayment(null); setVerifyState('idle'); setVerifyMsg(null); } }} className="text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Close</button>
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 gap-3 text-sm">
+                <div className="rounded-xl bg-[var(--bg)] p-3"><p className="text-[var(--text-muted)] text-xs">Amount</p><p className="font-semibold mt-1">{fmtMoney(selectedPayment.amount)}</p></div>
+                <div className="rounded-xl bg-[var(--bg)] p-3"><p className="text-[var(--text-muted)] text-xs">Status</p><p className="font-semibold mt-1 capitalize">{selectedPayment.status || 'unknown'}</p></div>
+                <div className="rounded-xl bg-[var(--bg)] p-3"><p className="text-[var(--text-muted)] text-xs">Date</p><p className="font-semibold mt-1">{fmtDate(selectedPayment.payment_date || selectedPayment.created_at)}</p></div>
+                <div className="rounded-xl bg-[var(--bg)] p-3"><p className="text-[var(--text-muted)] text-xs">Method</p><p className="font-semibold mt-1">{selectedPayment.payment_method || '—'}</p></div>
+              </div>
+              {selectedPayment.txn_id && <p className="mt-3 text-xs text-[var(--text-muted)] break-all">Reference: {selectedPayment.txn_id}</p>}
+
+              <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4">
+                <div className="flex items-center gap-3">
+                  {verifyState === 'checking' && <div className="h-5 w-5 rounded-full border-2 border-[var(--sunset)] border-t-transparent animate-spin" />}
+                  {verifyState === 'ok' && <div className="h-5 w-5 rounded-full bg-green-500" />}
+                  {verifyState === 'failed' && <div className="h-5 w-5 rounded-full bg-red-500" />}
+                  {verifyState === 'idle' && <div className="h-5 w-5 rounded-full bg-amber-400" />}
+                  <div>
+                    <p className="font-semibold text-sm">
+                      {verifyState === 'checking' ? 'Verifying payment...' : verifyState === 'ok' ? 'Payment confirmed' : verifyState === 'failed' ? 'Payment not confirmed' : 'Payment verification'}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      {verifyMsg || 'Check the latest status from Stripe and your subscription record.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 flex flex-wrap gap-3 justify-end">
+                <button type="button" onClick={() => { setSelectedPayment(null); setVerifyState('idle'); setVerifyMsg(null); }} disabled={verifyState === 'checking'} className="btn-ghost px-4 py-2.5 text-sm disabled:opacity-60">Close</button>
+                <button type="button" onClick={verifyPayment} disabled={verifyState === 'checking'} className="btn-primary px-5 py-2.5 text-sm disabled:opacity-60">
+                  {verifyState === 'checking' ? 'Checking...' : 'Check payment status'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>
