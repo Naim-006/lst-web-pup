@@ -179,22 +179,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Payment not found' }, { status: 404 });
   }
 
-  const payStatus = String(payment.status ?? '');
-  const completed = payStatus === 'completed' || payStatus === 'paid' || payStatus === 'succeeded';
-  if (!completed) {
-    return NextResponse.json({
-      error: 'Payment not completed',
-      message: 'This invoice is only available once the payment has been confirmed.',
-      status: payStatus,
-    }, { status: 409 });
-  }
-
   // Load subscription, plan and instructor name for the invoice.
   const subId = payment.subscription_id as string | null;
   const instructorId = payment.instructor_id as string | null;
 
   let planName = '';
   let subStatus = '';
+  let subPaymentStatus = '';
   let startDate: string | null = null;
   let endDate: string | null = null;
   let planType = '';
@@ -208,6 +199,7 @@ export async function GET(req: NextRequest) {
     if (sub) {
       planType = String(sub.plan_type ?? '');
       subStatus = String(sub.status ?? '');
+      subPaymentStatus = String(sub.payment_status ?? '');
       startDate = sub.start_date as string | null;
       endDate = sub.end_date as string | null;
       const plans = Array.isArray(sub.plans)
@@ -215,6 +207,23 @@ export async function GET(req: NextRequest) {
         : sub.plans;
       planName = String((plans as Record<string, unknown>)?.name ?? sub.plan_type ?? '');
     }
+  }
+
+  const payStatus = String(payment.status ?? '');
+  const completed =
+    payStatus === 'completed' ||
+    payStatus === 'paid' ||
+    payStatus === 'succeeded' ||
+    subStatus === 'active' ||
+    subPaymentStatus === 'completed' ||
+    subPaymentStatus === 'paid' ||
+    subPaymentStatus === 'succeeded';
+  if (!completed) {
+    return NextResponse.json({
+      error: 'Payment not completed',
+      message: 'This invoice is only available once the payment has been confirmed.',
+      status: payStatus,
+    }, { status: 409 });
   }
 
   // An invoice must identify the customer. Payment ids are unguessable UUIDs,
@@ -257,7 +266,8 @@ export async function GET(req: NextRequest) {
         'X-Robots-Tag': 'noindex',
       },
     });
-  } catch {
+  } catch (err) {
+    console.error('Could not generate invoice PDF:', err);
     return NextResponse.json({ error: 'Could not generate the invoice PDF.' }, { status: 500 });
   }
 }

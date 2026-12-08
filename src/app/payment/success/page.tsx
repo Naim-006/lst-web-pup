@@ -41,14 +41,50 @@ function fmtDate(iso?: string): string {
   }
 }
 
-/** Downloads the PDF invoice for the confirmed payment. */
-function downloadInvoice(paymentId: string) {
+/** Downloads the PDF invoice for the confirmed payment using fetch + blob. */
+async function fetchInvoicePdf(params: { paymentId?: string | null; sessionId?: string | null; txnId?: string | null }): Promise<void> {
+  const query = params.paymentId
+    ? `payment=${encodeURIComponent(params.paymentId)}`
+    : params.sessionId
+      ? `session_id=${encodeURIComponent(params.sessionId)}`
+      : '';
+  if (!query) {
+    throw new Error('Missing payment reference for invoice.');
+  }
+
+  const url = `/api/invoice?${query}`;
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) {
+    let msg = 'Could not download invoice. Please try again.';
+    try {
+      const errJson = await res.json();
+      msg = errJson?.message || errJson?.error || msg;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(msg);
+  }
+
+  const blob = await res.blob();
+  const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+
+  let filename = `Invoice-${params.txnId || params.paymentId || 'Receipt'}.pdf`;
+  const disposition = res.headers.get('content-disposition');
+  const match = disposition?.match(/filename="?([^"]+)"?/i);
+  if (match?.[1]) {
+    filename = match[1];
+  }
+
+  const objectUrl = URL.createObjectURL(pdfBlob);
   const a = document.createElement('a');
-  a.href = `/api/invoice?payment=${encodeURIComponent(paymentId)}`;
+  a.href = objectUrl;
+  a.download = filename;
+  a.rel = 'noopener';
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
 }
 
 export default function PaymentSuccessPage() {
@@ -70,6 +106,8 @@ function PaymentSuccessContent() {
 
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [retrying, setRetrying] = useState(false);
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
   const hasConfirmed = useRef(false);
 
   useEffect(() => {
@@ -177,7 +215,19 @@ function PaymentSuccessContent() {
               || confirmRes?.payment?.status === 'paid'
               || confirmRes?.payment?.status === 'succeeded';
             if (confirmed) {
-              setView({ kind: 'success', data: { ...current, subscription: confirmRes.subscription } });
+              setView({
+                kind: 'success',
+                data: {
+                  ...current,
+                  ...(confirmRes?.payment ? {
+                    id: confirmRes.payment.id ?? current.id,
+                    status: confirmRes.payment.status ?? current.status,
+                    payment_date: confirmRes.payment.payment_date ?? current.payment_date,
+                    txn_id: confirmRes.payment.txn_id ?? current.txn_id,
+                  } : {}),
+                  subscription: confirmRes.subscription ?? current.subscription,
+                },
+              });
               stopped = true;
             } else if (['failed', 'expired', 'cancelled'].includes(confirmRes?.payment?.status)) {
               setView({ kind: 'failed', data: current, message: confirmRes?.message || 'Your payment could not be confirmed. Please try again with "Pay Again" in the app.' });
@@ -345,16 +395,39 @@ function PaymentSuccessContent() {
             )}
 
             <div className="flex flex-col gap-3">
-              {success && successData && (
-                <button
-                  onClick={() => successData.id && downloadInvoice(successData.id)}
-                  className="btn-primary w-full justify-center text-base py-3"
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v2a2 2 0 002 2h10a2 2 0 002-2v-2" />
-                  </svg>
-                  Download Invoice
-                </button>
+              {success && successData && (successData.id || paymentId || sessionId) && (
+                <>
+                  <button
+                    type="button"
+                    disabled={downloadingInvoice}
+                    onClick={async () => {
+                      setDownloadingInvoice(true);
+                      setInvoiceError(null);
+                      try {
+                        await fetchInvoicePdf({
+                          paymentId: successData.id || paymentId,
+                          sessionId,
+                          txnId: successData.txn_id,
+                        });
+                      } catch (err) {
+                        setInvoiceError(err instanceof Error ? err.message : 'Could not download invoice.');
+                      } finally {
+                        setDownloadingInvoice(false);
+                      }
+                    }}
+                    className="btn-primary w-full justify-center text-base py-3 disabled:opacity-60"
+                  >
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v2a2 2 0 002 2h10a2 2 0 002-2v-2" />
+                    </svg>
+                    {downloadingInvoice ? 'Preparing Invoice…' : 'Download Invoice'}
+                  </button>
+                  {invoiceError && (
+                    <p className="text-xs text-[#991b1b] bg-[#fef2f2] border border-[#fecaca] rounded-xl px-3 py-2">
+                      {invoiceError}
+                    </p>
+                  )}
+                </>
               )}
               <Link
                 href="/"
