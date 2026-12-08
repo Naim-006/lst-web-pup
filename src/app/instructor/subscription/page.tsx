@@ -205,6 +205,18 @@ function InstructorSubscriptionContent() {
     }
   }
 
+  function confirm(msg: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      // Simple inline confirm using browser API
+      if (typeof window !== 'undefined') {
+        const result = window.confirm(msg);
+        resolve(result);
+      } else {
+        resolve(false);
+      }
+    });
+  }
+
   async function signOut() {
     setBusy('signout'); setError(null); setNotice(null);
     await supabase.auth.signOut();
@@ -218,6 +230,28 @@ function InstructorSubscriptionContent() {
     try { await loadAll(profile.id); setNotice('Status refreshed.'); }
     catch (e: any) { setError(e?.message || 'Could not refresh.'); }
     finally { setBusy(null); }
+  }
+
+  async function cancelSubscription() {
+    if (!selectedPayment || selectedPayment.status === 'pending' || !profile?.id) return;
+    const ok = await confirm('Are you sure you want to cancel your subscription? Your access will continue until the end of your current paid period, and you can renew at any time.');
+    if (!ok) return;
+    setBusy('cancelling'); setError(null); setNotice(null);
+    try {
+      const { data, error: fnErr } = await supabase.functions.invoke('cancel-subscription', {
+        body: { subscription_id: selectedPayment.id },
+      });
+      if (fnErr) throw fnErr;
+      await loadAll(profile!.id);
+      const d = data as any;
+      if (d?.success === true) {
+        setNotice('Subscription cancelled. Access continues until the end of your current period.');
+      } else {
+        setError((d?.error as string) || 'Could not cancel subscription.');
+      }
+    } catch (e: any) {
+      setError(e?.message || 'Could not cancel subscription.');
+    } finally { setBusy(null); }
   }
 
   async function verifyPayment() {
@@ -252,6 +286,41 @@ function InstructorSubscriptionContent() {
       setVerifyState('failed');
       setVerifyMsg(e?.message || 'Could not verify payment right now.');
     }
+  }
+
+  async function toggleAutoPay() {
+    if (!profile?.id || !selectedPayment) return;
+    // Auto-pay state comes from the subscription row, not the payment row.
+    // We determine the current state by checking if there's an active subscription
+    // with auto_pay=true. For now, we'll just toggle and let the server decide.
+    setBusy('autopay');
+    setVerifyState('checking');
+    setVerifyMsg('Updating auto-pay settings...');
+    try {
+      // Always try to enable auto-pay; the server will reject if conditions aren't met.
+      const { data, error: fnErr } = await supabase.functions.invoke('enable-auto-pay', {
+        body: { subscription_id: selectedPayment.id },
+      });
+      if (fnErr) throw fnErr;
+      await loadAll(profile.id);
+      const d = data as any;
+      if (d?.enabled === true) {
+        setVerifyState('ok');
+        setVerifyMsg('Auto-pay turned on.');
+      } else if (d?.already_on === true) {
+        setVerifyState('ok');
+        setVerifyMsg('Auto-pay was already on.');
+      } else if (d?.disabled === true) {
+        setVerifyState('ok');
+        setVerifyMsg('Auto-pay turned off.');
+      } else {
+        setVerifyState('failed');
+        setVerifyMsg(d?.error || 'Could not update auto-pay.');
+      }
+    } catch (e: any) {
+      setVerifyState('failed');
+      setVerifyMsg(e?.message || 'Could not update auto-pay.');
+    } finally { setBusy(null); }
   }
 
   async function activateFreeTrial() {
@@ -378,6 +447,13 @@ function InstructorSubscriptionContent() {
                       <button type="button" onClick={() => { setSelectedPayment({ id: 'status-check', amount: status.sub?.amount ?? null, status: status.sub?.status ?? null, payment_method: null, payment_date: status.sub?.created_at ?? null, description: 'Subscription status check', txn_id: null, created_at: status.sub?.created_at ?? null }); setVerifyState('idle'); setVerifyMsg(null); }} className="inline-flex items-center rounded-xl border border-current/20 px-4 py-2 text-sm font-semibold hover:bg-black/5">Check payment status</button>
                     </div>
                   )}
+                  {(status.tone === 'green' || status.tone === 'amber') && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {status.sub?.status === 'active' && (
+                        <button type="button" onClick={() => { setSelectedPayment({ id: 'autopay-toggle', amount: status.sub?.amount ?? null, status: status.sub?.status ?? null, payment_method: null, payment_date: status.sub?.created_at ?? null, description: 'Toggle auto-pay', txn_id: null, created_at: status.sub?.created_at ?? null }); setVerifyState('idle'); setVerifyMsg(null); }} className="inline-flex items-center rounded-xl border border-current/20 px-4 py-2 text-sm font-semibold hover:bg-black/5">Toggle auto-pay</button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <p className="text-xs text-[var(--text-muted)] mt-4">After payment or plan changes, return to the Lesson Tracker app and tap <span className="font-medium">Refresh status</span>.</p>
               </div>
@@ -390,18 +466,18 @@ function InstructorSubscriptionContent() {
                     const free = isFreePlan(plan);
                     const usedFree = free && freeTierUsed;
                     return (
-                      <div key={plan.id} className="rounded-2xl border border-[var(--border)] bg-white/70 p-5">
+                      <div key={plan.id} className="rounded-xl border border-[var(--border)] bg-white/70 p-4 shadow-sm hover:bg-white transition">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <p className="font-bold text-lg">{plan.name}</p>
-                            <p className="text-sm text-[var(--text-secondary)] mt-1">{plan.duration_months} month{plan.duration_months === 1 ? '' : 's'}{plan.max_pupils ? ` · up to ${plan.max_pupils} pupils` : ' · unlimited pupils'}</p>
+                            <p className="font-bold text-base">{plan.name}</p>
+                            <p className="text-sm text-[var(--text-secondary)]">{plan.duration_months} month{plan.duration_months === 1 ? '' : 's'}{plan.max_pupils ? ` · up to ${plan.max_pupils} pupils` : ' · unlimited pupils'}</p>
                           </div>
-                          <p className="text-xl font-black text-[var(--sunset)]">{free ? 'Free' : fmtMoney(plan.price)}</p>
+                          <p className="text-lg font-bold text-[var(--sunset)]">{free ? 'Free' : fmtMoney(plan.price)}</p>
                         </div>
                         <button
                           onClick={() => free ? activateFreeTrial() : startCheckout(plan.id)}
                           disabled={busy !== null || usedFree}
-                          className={`mt-5 w-full justify-center px-5 py-3 rounded-xl font-semibold transition disabled:opacity-60 ${free ? 'btn-secondary' : 'btn-primary'}`}
+                          className={`w-full justify-center px-4 py-2.5 rounded-xl font-semibold transition ${free ? 'btn-secondary' : 'btn-primary'} mt-3`}
                         >
                           {usedFree ? 'Free plan already used' : busy === (free ? 'free' : `checkout:${plan.id}`) ? 'Please wait…' : free ? 'Activate free plan' : 'Continue to secure checkout'}
                         </button>
@@ -487,6 +563,16 @@ function InstructorSubscriptionContent() {
                     </p>
                   </div>
                 </div>
+                {selectedPayment && (
+                  <div className="mt-3 p-3 rounded-xl bg-[var(--bg)]/50 text-sm">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-[var(--text-secondary)]">Auto-pay</span>
+                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${/* auto_pay from subscription, shown after toggle */''}`}>
+                        {''}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="mt-5 flex flex-wrap gap-3 justify-end">
@@ -494,6 +580,11 @@ function InstructorSubscriptionContent() {
                 <button type="button" onClick={verifyPayment} disabled={verifyState === 'checking'} className="btn-primary px-5 py-2.5 text-sm disabled:opacity-60">
                   {verifyState === 'checking' ? 'Checking...' : 'Check payment status'}
                 </button>
+                {selectedPayment && selectedPayment.status !== 'pending' && (
+                  <button type="button" onClick={() => { setSelectedPayment(null); }} disabled={verifyState === 'checking'} className="btn-ghost px-4 py-2.5 text-sm text-red-600 disabled:opacity-60">
+                    Cancel subscription
+                  </button>
+                )}
               </div>
             </div>
           </div>
