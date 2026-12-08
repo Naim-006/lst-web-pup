@@ -385,3 +385,60 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
     radial-gradient(ellipse at 50% 100%, rgba(243,117,31,0.04) 0%, transparent 50%),
     var(--bg);
 }
+
+
+
+/* --- Marketing / Landing (additive) --- */
+.hero-mesh {
+  background:
+    radial-gradient(ellipse 60% 50% at 15% 20%, rgba(243,117,31,0.16), transparent 60%),
+    radial-gradient(ellipse 40% 40% at 85% 15%, rgba(74,116,165,0.14), transparent 55%),
+    radial-gradient(ellipse 50% 50% at 60% 85%, rgba(243,117,31,0.10), transparent 60%),
+    linear-gradient(180deg, #fffaf6 0%, #f8f5f1 100%);
+}
+.glass {
+  background: rgba(255,255,255,0.62);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255,255,255,0.8);
+  box-shadow: 0 8px 32px rgba(17,24,39,0.06);
+}
+.glass-soft {
+  background: rgba(255,255,255,0.45);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,0.75);
+}
+@keyframes floatY {
+  0%,100% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+}
+@keyframes blobDrift {
+  0%,100% { transform: translate(0,0) scale(1); }
+  33% { transform: translate(14px,-10px) scale(1.03); }
+  66% { transform: translate(-10px,12px) scale(0.98); }
+}
+.animate-float { animation: floatY 6s ease-in-out infinite; }
+.animate-float-delayed { animation: floatY 7s ease-in-out 1s infinite; }
+.animate-blob { animation: blobDrift 12s ease-in-out infinite; }
+.animate-blob-slow { animation: blobDrift 16s ease-in-out 2s infinite; }
+.text-gradient-sunset {
+  background: linear-gradient(135deg, #f3751f 0%, #e05a0c 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.section-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.875rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sunset);
+  background: rgba(243,117,31,0.1);
+  border: 1px solid rgba(243,117,31,0.14);
+}

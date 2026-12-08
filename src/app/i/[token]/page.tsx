@@ -181,7 +181,7 @@ export default function PupilInvitePage({ params }: { params: { token: string } 
           first_name: form.first_name.trim(),
           last_name: form.last_name.trim(),
           email: form.email.trim().toLowerCase(),
-          phone: form.phone.trim(),
+          phone: `+44 ${form.phone.trim()}`,
           address: form.address.trim(),
           postcode: form.postcode.trim(),
           pickup_location: form.pickup_location.trim(),
@@ -375,7 +375,18 @@ export default function PupilInvitePage({ params }: { params: { token: string } 
               </div>
               <div>
                 <label className="field-label">Phone Number</label>
-                <input type="tel" value={form.phone} onChange={(e) => updateField('phone', e.target.value)} className="field-input" placeholder="+44 7000 000000" />
+                <div className="flex">
+                  <div className="flex items-center px-4 bg-[var(--surface-2)] border border-r-0 border-[var(--border)] rounded-l-xl text-sm font-semibold text-[var(--text-primary)]">
+                    +44
+                  </div>
+                  <input 
+                    type="tel" 
+                    value={form.phone} 
+                    onChange={(e) => updateField('phone', e.target.value)} 
+                    className="field-input rounded-l-none flex-1" 
+                    placeholder="7000 000000" 
+                  />
+                </div>
               </div>
             </div>
           </fieldset>
@@ -501,4 +512,4 @@ export default function PupilInvitePage({ params }: { params: { token: string } 
       </div>
     </div>
   );
-                              }
+}

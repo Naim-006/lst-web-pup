@@ -219,7 +219,7 @@ function PaymentSuccessContent() {
         ? 'Processing Payment…'
         : timedOut
           ? 'Still Processing…'
-          : 'Something Went Wrong';
+          : 'processing....';
 
   const message = success
     ? 'Your payment was received and your subscription is now active. Welcome to Lesson Tracker Pro.'

@@ -18,7 +18,8 @@ export const metadata: Metadata = {
     description: 'The all-in-one platform for driving instructors.',
   },
   icons: {
-    icon: '/favicon.ico',
+    icon: '/favicon.png',
+    apple: '/logo.png',
   },
 };
 
