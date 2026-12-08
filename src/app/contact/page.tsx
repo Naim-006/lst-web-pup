@@ -125,10 +125,21 @@ export default function ContactPage() {
             )}
           </div>
 
-          <div className="text-center mt-10">
-            <Link href="/" className="text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors font-medium">
-              ← Back to Home
-            </Link>
+          <div className="text-center mt-8 space-y-4">
+            <p className="text-sm text-[var(--text-secondary)]">
+              Or email us directly at{' '}
+              <a
+                href="mailto:lessontrackerpro@gmail.com"
+                className="font-semibold text-[var(--sunset)] hover:underline"
+              >
+                lessontrackerpro@gmail.com
+              </a>
+            </p>
+            <div>
+              <Link href="/" className="text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors font-medium">
+                ← Back to Home
+              </Link>
+            </div>
           </div>
         </div>
       </main>
